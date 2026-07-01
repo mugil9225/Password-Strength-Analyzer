@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Password Strength Analyzer</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #171a21;
+    --border: #2a2e38;
+    --text: #e7e9ee;
+    --muted: #9aa1ad;
+    --danger: #e5484d;
+    --warning: #d99a1f;
+    --fair: #d99a1f;
+    --success: #2fb866;
+    --accent: #4f8cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 48px 16px;
+  }
+  .wrap { width: 100%; max-width: 560px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  p.sub { color: var(--muted); font-size: 14px; margin: 0 0 24px; }
+
+  .input-row { position: relative; margin-bottom: 12px; }
+  input#pw {
+    width: 100%;
+    padding: 10px 40px 10px 12px;
+    font-size: 15px;
+    font-family: "SF Mono", Consolas, Menlo, monospace;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    outline: none;
+  }
+  input#pw:focus { border-color: var(--accent); }
+  button#toggleVis {
+    position: absolute; right: 4px; top: 4px;
+    height: 32px; width: 32px;
+    border: none; background: transparent;
+    color: var(--muted); cursor: pointer;
+    font-size: 13px;
+  }
+  button#toggleVis:hover { color: var(--text); }
+
+  .bar-bg {
+    height: 8px; border-radius: 4px;
+    background: var(--card); overflow: hidden; margin-bottom: 8px;
+  }
+  .bar-fill { height: 100%; width: 0%; background: var(--muted); transition: width .2s ease, background .2s ease; }
+
+  .meta-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+  #label { font-size: 14px; font-weight: 600; color: var(--muted); }
+  #crackTime { font-size: 13px; color: var(--muted); }
+
+  #checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  .check-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 13px; padding: 8px 10px;
+    border-radius: 6px; background: var(--card);
+    border: 1px solid var(--border);
+  }
+  .check-icon { font-weight: 700; width: 14px; text-align: center; flex-shrink: 0; }
+  .check-pass .check-icon { color: var(--success); }
+  .check-fail .check-icon { color: var(--muted); }
+  .check-pass span.label { color: var(--text); }
+  .check-fail span.label { color: var(--muted); }
+
+  .section-title { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  #issuesWrap, #suggestWrap { display: none; margin-bottom: 24px; }
+  .issue-row {
+    display: flex; align-items: flex-start; gap: 8px;
+    font-size: 13px; color: var(--text); margin-bottom: 6px;
+  }
+  .issue-row .dot { color: var(--danger); flex-shrink: 0; }
+
+  .sugg-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 8px 12px; margin-bottom: 8px;
+    border-radius: 8px; border: 1px solid var(--border);
+    font-family: "SF Mono", Consolas, Menlo, monospace; font-size: 14px;
+    background: var(--card);
+  }
+  .sugg-row button {
+    flex-shrink: 0; padding: 6px 14px; font-size: 13px;
+    background: transparent; border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text); cursor: pointer;
+  }
+  .sugg-row button:hover { background: var(--border); }
+
+  footer { margin-top: 32px; font-size: 12px; color: var(--muted); line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Password strength analyzer</h1>
+  <p class="sub">Checks length, complexity, common passwords, and predictable patterns. Runs entirely in your browser — nothing is sent anywhere.</p>
+
+  <div class="input-row">
+    <input id="pw" type="text" autocomplete="off" spellcheck="false" placeholder="Type a password to analyze" style="-webkit-text-security: disc; text-security: disc;" />
+    <button id="toggleVis" aria-label="Show password">Show</button>
+  </div>
+
+  <div class="bar-bg"><div class="bar-fill" id="bar"></div></div>
+
+  <div class="meta-row">
+    <span id="label">Enter a password</span>
+    <span id="crackTime"></span>
+  </div>
+
+  <div id="checks"></div>
+
+  <div id="issuesWrap">
+    <p class="section-title">Issues found</p>
+    <div id="issues"></div>
+  </div>
+
+  <div id="suggestWrap">
+    <p class="section-title">Stronger alternatives</p>
+    <div id="suggestions"></div>
+  </div>
+
+  <footer>
+    Estimated crack time assumes ~10 billion guesses/second (a rough offline-attack benchmark) and is illustrative only, not a guarantee of real-world security.
+  </footer>
+</div>
+
+<script>
+const pwInput = document.getElementById('pw');
+const bar = document.getElementById('bar');
+const label = document.getElementById('label');
+const crackTime = document.getElementById('crackTime');
+const checksEl = document.getElementById('checks');
+const issuesWrap = document.getElementById('issuesWrap');
+const issuesEl = document.getElementById('issues');
+const suggestWrap = document.getElementById('suggestWrap');
+const suggestionsEl = document.getElementById('suggestions');
+const toggleVis = document.getElementById('toggleVis');
+
+let visible = false;
+toggleVis.addEventListener('click', () => {
+  visible = !visible;
+  pwInput.style.webkitTextSecurity = visible ? 'none' : 'disc';
+  pwInput.style.textSecurity = visible ? 'none' : 'disc';
+  toggleVis.textContent = visible ? 'Hide' : 'Show';
+});
+
+const COMMON_PASSWORDS = new Set(['password','123456','12345678','qwerty','abc123','password1','111111','123123','letmein','iloveyou','admin','welcome','monkey','dragon','football','baseball','master','sunshine','princess','login','starwars','passw0rd','trustno1','superman','batman','123456789','1234567','12345','1234567890','qwerty123']);
+
+function hasSequential(s) {
+  const lower = s.toLowerCase();
+  const seqs = ['abcdefghijklmnopqrstuvwxyz','0123456789','qwertyuiop'];
+  for (const seq of seqs) {
+    for (let i = 0; i <= seq.length - 3; i++) {
+      const chunk = seq.slice(i, i + 3);
+      if (lower.includes(chunk) || lower.includes(chunk.split('').reverse().join(''))) return true;
+    }
+  }
+  return false;
+}
+
+function hasRepeats(s) {
+  return /(.)\1\1/.test(s);
+}
+
+function charsetSize(s) {
+  let size = 0;
+  if (/[a-z]/.test(s)) size += 26;
+  if (/[A-Z]/.test(s)) size += 26;
+  if (/[0-9]/.test(s)) size += 10;
+  if (/[^a-zA-Z0-9]/.test(s)) size += 32;
+  return size || 1;
+}
+
+function formatCrackTime(seconds) {
+  if (seconds < 1) return 'instantly';
+  const units = [
+    [31536000000, 'centuries'],
+    [31536000, 'years'],
+    [2592000, 'months'],
+    [86400, 'days'],
+    [3600, 'hours'],
+    [60, 'minutes'],
+    [1, 'seconds']
+  ];
+  for (const [unit, name] of units) {
+    if (seconds >= unit) {
+      const val = seconds / unit;
+      if (name === 'centuries') return val > 1000 ? 'effectively uncrackable' : Math.round(val) + ' centuries';
+      return Math.round(val * 10) / 10 + ' ' + name;
+    }
+  }
+  return 'instantly';
+}
+
+function analyze(pw) {
+  const len = pw.length;
+  const lower = /[a-z]/.test(pw);
+  const upper = /[A-Z]/.test(pw);
+  const digit = /[0-9]/.test(pw);
+  const symbol = /[^a-zA-Z0-9]/.test(pw);
+  const isCommon = COMMON_PASSWORDS.has(pw.toLowerCase());
+  const seq = hasSequential(pw);
+  const rep = hasRepeats(pw);
+
+  const entropy = len * Math.log2(charsetSize(pw));
+  const guessesPerSecond = 1e10;
+  let crackSeconds = Math.pow(2, entropy) / guessesPerSecond;
+  if (isCommon) crackSeconds = 0.001;
+
+  let score = 0;
+  if (len >= 8) score += 1;
+  if (len >= 12) score += 1;
+  if (len >= 16) score += 1;
+  if (lower) score += 0.5;
+  if (upper) score += 0.5;
+  if (digit) score += 0.5;
+  if (symbol) score += 0.5;
+  if (isCommon) score = 0;
+  if (seq) score -= 1;
+  if (rep) score -= 1;
+  score = Math.max(0, Math.min(5, score));
+
+  const issues = [];
+  if (len < 12) issues.push('Too short — use at least 12 characters');
+  if (!lower) issues.push('Missing lowercase letters');
+  if (!upper) issues.push('Missing uppercase letters');
+  if (!digit) issues.push('Missing numbers');
+  if (!symbol) issues.push('Missing special characters');
+  if (isCommon) issues.push('This is one of the most commonly used passwords');
+  if (seq) issues.push('Contains a predictable sequence (e.g. abc, 123, qwerty)');
+  if (rep) issues.push('Contains repeated characters (e.g. aaa)');
+
+  return { len, lower, upper, digit, symbol, isCommon, seq, rep, entropy, crackSeconds, score, issues };
+}
+
+function levelInfo(score) {
+  if (score <= 1) return { name: 'Very weak', color: 'var(--danger)' };
+  if (score <= 2) return { name: 'Weak', color: 'var(--warning)' };
+  if (score <= 3) return { name: 'Fair', color: 'var(--fair)' };
+  if (score <= 4) return { name: 'Strong', color: 'var(--success)' };
+  return { name: 'Very strong', color: 'var(--success)' };
+}
+
+function checkRow(passed, text) {
+  const div = document.createElement('div');
+  div.className = 'check-row ' + (passed ? 'check-pass' : 'check-fail');
+  div.innerHTML = '<span class="check-icon">' + (passed ? '✓' : '·') + '</span><span class="label">' + text + '</span>';
+  return div;
+}
+
+function genSuggestions() {
+  const words = ['Falcon','Harbor','Maple','Cobalt','Granite','Lantern','Orchid','Tundra','Ember','Voyage'];
+  const symbols = ['!','#','$','%','&','*','?'];
+  const out = [];
+  for (let i = 0; i < 3; i++) {
+    const w1 = words[Math.floor(Math.random() * words.length)];
+    const w2 = words[Math.floor(Math.random() * words.length)];
+    const num = Math.floor(Math.random() * 90 + 10);
+    const sym = symbols[Math.floor(Math.random() * symbols.length)];
+    out.push(w1 + sym + w2 + num);
+  }
+  return out;
+}
+
+function render() {
+  const pw = pwInput.value;
+  if (!pw) {
+    bar.style.width = '0%';
+    bar.style.background = 'var(--muted)';
+    label.textContent = 'Enter a password';
+    label.style.color = 'var(--muted)';
+    crackTime.textContent = '';
+    checksEl.innerHTML = '';
+    issuesWrap.style.display = 'none';
+    suggestWrap.style.display = 'none';
+    return;
+  }
+
+  const r = analyze(pw);
+  const level = levelInfo(r.score);
+  bar.style.width = Math.round((r.score / 5) * 100) + '%';
+  bar.style.background = level.color;
+  label.textContent = level.name;
+  label.style.color = level.color;
+  crackTime.textContent = 'Crack time: ' + formatCrackTime(r.crackSeconds);
+
+  checksEl.innerHTML = '';
+  checksEl.appendChild(checkRow(r.len >= 12, '12+ characters'));
+  checksEl.appendChild(checkRow(r.lower && r.upper, 'Upper and lowercase'));
+  checksEl.appendChild(checkRow(r.digit, 'Contains a number'));
+  checksEl.appendChild(checkRow(r.symbol, 'Contains a symbol'));
+  checksEl.appendChild(checkRow(!r.isCommon, 'Not a common password'));
+  checksEl.appendChild(checkRow(!r.seq && !r.rep, 'No predictable patterns'));
+
+  if (r.issues.length) {
+    issuesWrap.style.display = 'block';
+    issuesEl.innerHTML = '';
+    r.issues.forEach(issue => {
+      const div = document.createElement('div');
+      div.className = 'issue-row';
+      div.innerHTML = '<span class="dot">•</span><span>' + issue + '</span>';
+      issuesEl.appendChild(div);
+    });
+  } else {
+    issuesWrap.style.display = 'none';
+  }
+
+  if (r.score < 4) {
+    suggestWrap.style.display = 'block';
+    suggestionsEl.innerHTML = '';
+    genSuggestions().forEach(sug => {
+      const row = document.createElement('div');
+      row.className = 'sugg-row';
+      const span = document.createElement('span');
+      span.textContent = sug;
+      const btn = document.createElement('button');
+      btn.textContent = 'Use';
+      btn.addEventListener('click', () => { pwInput.value = sug; render(); });
+      row.appendChild(span);
+      row.appendChild(btn);
+      suggestionsEl.appendChild(row);
+    });
+  } else {
+    suggestWrap.style.display = 'none';
+  }
+}
+
+pwInput.addEventListener('input', render);
+render();
+</script>
+</body>
+</html>
